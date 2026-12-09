@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>House of Baari · Flipbook</title>
+<meta name="robots" content="noindex">
+<style>
+  :root { color-scheme: light; --ink:#1c1a17; --muted:#78736d; --paper:#f4efe9; --line:#e4e0dd; --accent:#b4532a; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  body { display: flex; flex-direction: column; min-height: 100%; }
+  header { padding: 16px 20px 4px; text-align: center; }
+  header .brand { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--muted); }
+  header h1 { margin: 4px 0 0; font-family: Georgia, "Times New Roman", serif; font-weight: 600; font-size: 20px; }
+  main { flex: 1; display: flex; align-items: center; justify-content: center; padding: 10px 12px; min-height: 0; }
+  #book { margin: 0 auto; }
+  #book .page { background: #fff; }
+  #book .page img { width: 100%; height: 100%; object-fit: contain; display: block; user-select: none; -webkit-user-drag: none; }
+  nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; padding: 8px 12px 18px; }
+  nav button, nav a { font: inherit; font-size: 13px; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--line);
+    background: #fff; color: var(--ink); cursor: pointer; text-decoration: none; }
+  nav button:disabled { opacity: .4; cursor: default; }
+  #counter { font-size: 12px; color: var(--muted); min-width: 80px; text-align: center; }
+  #status { text-align: center; color: var(--muted); font-size: 14px; padding: 40px 20px; }
+  #status .bar { width: 220px; height: 4px; background: var(--line); border-radius: 2px; margin: 12px auto 0; overflow: hidden; }
+  #status .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  .hidden { display: none !important; }
+  footer { text-align: center; font-size: 11px; color: var(--muted); padding: 0 0 14px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">House of Baari</div>
+  <h1 id="title">Flipbook</h1>
+</header>
+<main>
+  <div id="status">Opening the book…<div class="bar"><i id="progress"></i></div></div>
+  <div id="book" class="hidden"></div>
+</main>
+<nav id="nav" class="hidden">
+  <button id="prev" type="button" aria-label="Previous page">‹ Prev</button>
+  <span id="counter"></span>
+  <button id="next" type="button" aria-label="Next page">Next ›</button>
+  <button id="full" type="button">Full screen</button>
+  <a id="download" href="#" target="_blank" rel="noopener">Download PDF</a>
+</nav>
+<footer>Swipe or tap the page edges to turn the pages.</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/page-flip@2.0.7/dist/js/page-flip.browser.js"></script>
+<script>
+(function () {
+  const params = new URLSearchParams(location.search);
+  // The link carries the PDF's public address (from the app) and the book title.
+  const pdfUrl = params.get('pdf') || '';
+  const title = params.get('t') || 'Flipbook';
+  const $ = (id) => document.getElementById(id);
+  $('title').textContent = title;
+  document.title = title + ' · House of Baari';
+
+  const fail = (msg) => { $('status').innerHTML = msg; };
+  if (!/^https:\/\//i.test(pdfUrl)) { fail('This link is incomplete. Please ask House of Baari for a new link.'); return; }
+  $('download').href = pdfUrl;
+
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+  const sizeBook = (ratio) => {
+    // One page on phones / portrait screens, two pages side by side on wide screens.
+    const availW = Math.min(window.innerWidth - 24, 1400);
+    const availH = window.innerHeight - 190;
+    const portrait = availW < 760 || availW / availH < 1.1;
+    let pageH = availH;
+    let pageW = pageH / ratio;
+    const pagesAcross = portrait ? 1 : 2;
+    if (pageW * pagesAcross > availW) { pageW = availW / pagesAcross; pageH = pageW * ratio; }
+    return { width: Math.floor(pageW), height: Math.floor(pageH), portrait };
+  };
+
+  (async () => {
+    let pdf;
+    try {
+      pdf = await pdfjsLib.getDocument({ url: pdfUrl }).promise;
+    } catch (e) {
+      fail('The book could not be opened here. <a href="' + pdfUrl + '" target="_blank" rel="noopener">Open the PDF instead</a>.');
+      return;
+    }
+    const first = await pdf.getPage(1);
+    const vp1 = first.getViewport({ scale: 1 });
+    const ratio = vp1.height / vp1.width;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const targetW = Math.min(1100, Math.max(700, Math.round(sizeBook(ratio).width * dpr)));
+
+    const images = [];
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const page = n === 1 ? first : await pdf.getPage(n);
+      const vp = page.getViewport({ scale: targetW / page.getViewport({ scale: 1 }).width });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(vp.width); canvas.height = Math.round(vp.height);
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      images.push(canvas.toDataURL('image/jpeg', 0.85));
+      $('progress').style.width = Math.round((n / pdf.numPages) * 100) + '%';
+    }
+
+    const s = sizeBook(ratio);
+    const flip = new St.PageFlip($('book'), {
+      width: s.width, height: s.height, size: 'fixed',
+      showCover: true, usePortrait: true, mobileScrollSupport: true,
+      maxShadowOpacity: 0.35, drawShadow: true, flippingTime: 700,
+    });
+    $('status').classList.add('hidden');
+    $('book').classList.remove('hidden');
+    $('nav').classList.remove('hidden');
+    flip.loadFromImages(images);
+
+    const update = () => {
+      const i = flip.getCurrentPageIndex();
+      const total = flip.getPageCount();
+      $('counter').textContent = (i + 1) + ' / ' + total;
+      $('prev').disabled = i <= 0;
+      $('next').disabled = i >= total - 1;
+    };
+    flip.on('flip', update);
+    flip.on('init', update);
+    update();
+    $('prev').onclick = () => flip.flipPrev();
+    $('next').onclick = () => flip.flipNext();
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft') flip.flipPrev();
+      if (e.key === 'ArrowRight') flip.flipNext();
+    });
+    $('full').onclick = () => {
+      const el = document.documentElement;
+      if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen();
+      else if (document.exitFullscreen) document.exitFullscreen();
+    };
+    // Turning a phone sideways re-lays the book (one page ↔ two pages).
+    window.addEventListener('orientationchange', () => setTimeout(() => location.reload(), 300));
+  })().catch(() => fail('Something went wrong opening the book. <a href="' + pdfUrl + '" target="_blank" rel="noopener">Open the PDF instead</a>.'));
+})();
+</script>
+</body>
+</html>
